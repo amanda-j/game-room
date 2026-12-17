@@ -31,6 +31,19 @@ describe("Three Thirteen rules", () => {
     ], 5)).toBe(false);
   });
 
+  it("checks a go-out hand after discarding, not with the extra drawn card", () => {
+    const drawnHand = [
+      card("1", "10", "diamonds"), card("2", "10", "spades"), card("3", "10", "hearts"),
+      card("4", "8", "hearts"),
+      card("5", "2", "spades"), card("6", "2", "diamonds"), card("7", "2", "hearts"),
+      card("8", "3", "spades"), card("9", "3", "clubs"),
+    ];
+    expect(canGoOut(drawnHand, 6)).toBe(true);
+    expect(drawnHand.every((_, index) =>
+      !canGoOut(drawnHand.filter((__, cardIndex) => cardIndex !== index), 6),
+    )).toBe(true);
+  });
+
   it("scores only unmatched cards and treats current wild cards as zero", () => {
     const hand = [
       card("1", "4"), card("2", "4"), card("3", "4"), card("7", "4", "spades"),

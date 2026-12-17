@@ -110,16 +110,14 @@ Deno.serve(async (request) => {
     } else if (action === "heartbeat") {
       await rpc("heartbeat_secure", { p_actor: actor, p_room_id: roomId });
       await scoreCompletedRound(roomId);
-    } else if (["draw_card", "take_discard", "discard_card", "declare_out"].includes(action)) {
+    } else if (action === "declare_out") {
+      throw new Error("Discard one card first. You can go out when the remaining hand forms valid combinations.");
+    } else if (["draw_card", "take_discard", "discard_card"].includes(action)) {
       const state = await getRoomState(roomId);
       if (state.current_turn_player_id !== actor) throw new Error("It is not your turn.");
       if (Number(body.expected_version) !== state.version) throw new Error("The table changed. Please try again.");
       let cardId: string | null = null;
-      let goOut = action === "declare_out";
-      if (action === "declare_out") {
-        const hand = await getHand(roomId, actor);
-        if (!canGoOut(hand, state.round)) throw new Error("Your whole hand must form valid combinations to go out.");
-      }
+      let goOut = false;
       if (action === "discard_card") {
         cardId = String(body.card_id ?? "");
         const hand = await getHand(roomId, actor);
