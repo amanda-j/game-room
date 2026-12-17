@@ -167,7 +167,7 @@ function App() {
   }, [roomData?.room.id]);
 
   const showError = (reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason));
-  const doRequest = async (action: string, payload: Record<string, unknown>) => {
+  const doRequest = async (action: string, payload: Record<string, unknown>): Promise<boolean> => {
     setError("");
     setBusy(true);
     try {
@@ -181,8 +181,10 @@ function App() {
       } else if (roomData) {
         await refreshRoom(roomData.room.id);
       }
+      return true;
     } catch (reason) {
       showError(reason);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -205,7 +207,8 @@ function App() {
     if (!roomData) return;
     const isAcquisition = action === "draw_card" || action === "take_discard";
     if (isAcquisition) pendingAcquisitionRoomIdRef.current = roomData.room.id;
-    await doRequest(action, { room_id: roomData.room.id, expected_version: roomData.game.version, ...payload });
+    const succeeded = await doRequest(action, { room_id: roomData.room.id, expected_version: roomData.game.version, ...payload });
+    if (action === "discard_card" && succeeded) setNewlyDrawnCardId(null);
     if (isAcquisition && pendingAcquisitionRoomIdRef.current === roomData.room.id) {
       pendingAcquisitionRoomIdRef.current = null;
     }
