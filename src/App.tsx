@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 import { gameRegistry } from "./games/registry";
 import { canGoOut, wildRankForRound, type Card } from "./games/three-thirteen/rules";
+import { moveCardId } from "./games/three-thirteen/hand-order";
 import { ensureAnonymousSession, gameRequest, isSupabaseConfigured, supabase } from "./lib/supabase";
 import "./styles.css";
 
@@ -47,6 +48,7 @@ function App() {
   const [roomData, setRoomData] = useState<RoomData | null>(null);
   const [playerId, setPlayerId] = useState("");
   const [selectedCard, setSelectedCard] = useState<string | null>(null);
+  const [handOrder, setHandOrder] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [showScoreboard, setShowScoreboard] = useState(false);
@@ -90,6 +92,15 @@ function App() {
     if (!savedRoom || !supabase) return;
     void refreshRoom(savedRoom).catch(() => window.localStorage.removeItem("game-room-room"));
   }, [refreshRoom]);
+
+  useEffect(() => {
+    if (!roomData) {
+      setHandOrder([]);
+      return;
+    }
+    const savedOrder = window.localStorage.getItem(`game-room-hand-order:${roomData.room.id}`);
+    setHandOrder(savedOrder?.split(",").filter(Boolean) ?? []);
+  }, [roomData?.room.id]);
 
   useEffect(() => {
     const client = supabase;
@@ -156,6 +167,23 @@ function App() {
   const round = roomData?.game.round ?? 1;
   const wild = wildRankForRound(round);
   const canDeclareOut = Boolean(roomData && canGoOut(roomData.hand, round));
+  const orderedHand = useMemo(() => {
+    const positions = new Map(handOrder.map((id, index) => [id, index]));
+    return [...(roomData?.hand ?? [])].sort((a, b) =>
+      (positions.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (positions.get(b.id) ?? Number.MAX_SAFE_INTEGER),
+    );
+  }, [handOrder, roomData?.hand]);
+  const handOrderKey = roomData ? `game-room-hand-order:${roomData.room.id}` : "";
+  const persistHandOrder = (ids: string[]) => {
+    const handIds = new Set(roomData?.hand.map((card) => card.id) ?? []);
+    const next = ids.filter((id) => handIds.has(id));
+    setHandOrder(next);
+    if (handOrderKey) window.localStorage.setItem(handOrderKey, next.join(","));
+  };
+  const moveHandCard = (cardId: string, targetIndex: number) => {
+    persistHandOrder(moveCardId(orderedHand.map((card) => card.id), cardId, targetIndex));
+  };
+  const handSelectionIndex = orderedHand.findIndex((card) => card.id === selectedCard);
   const selection = roomData?.hand.find((card) => card.id === selectedCard);
   const cardFace = (card: Card, small = false) => (
     <span className={`playing-card ${SUIT_RED(card.suit) ? "red" : ""} ${small ? "small" : ""}`} key={card.id}>
@@ -296,16 +324,24 @@ function App() {
             <div className="hand-area">
               <div className="hand-topline"><span>YOUR HAND <b>{roomData.hand.length}</b></span><button className="rules-link" onClick={() => setShowRules(true)}>How to play <CircleHelp size={14} /></button></div>
               <div className="hand-cards">
-                {roomData.hand.map((card) => <button className={`hand-card-button ${selectedCard === card.id ? "selected" : ""} ${SUIT_RED(card.suit) ? "red" : ""}`} key={card.id} onClick={() => setSelectedCard(selectedCard === card.id ? null : card.id)} disabled={!isMyTurn || roomData.game.phase !== "discard"} aria-label={`${card.rank} of ${card.suit}`}><span className="card-rank">{RANK_LABEL[card.rank] ?? card.rank}</span><span className="card-suit">{SUIT_GLYPH[card.suit]}</span>{card.rank === wild && <span className="wild-mark">WILD</span>}</button>)}
+                {orderedHand.map((card, index) => <button className={`hand-card-button ${selectedCard === card.id ? "selected" : ""} ${SUIT_RED(card.suit) ? "red" : ""}`} key={card.id} draggable onClick={() => {
+                  if (selectedCard && selectedCard !== card.id) {
+                    moveHandCard(selectedCard, index - (orderedHand.findIndex((item) => item.id === selectedCard) < index ? 1 : 0));
+                    setSelectedCard(null);
+                  } else {
+                    setSelectedCard(selectedCard === card.id ? null : card.id);
+                  }
+                }} onDragStart={(event) => { event.dataTransfer.setData("text/plain", card.id); event.dataTransfer.effectAllowed = "move"; }} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const draggedId = event.dataTransfer.getData("text/plain"); const sourceIndex = orderedHand.findIndex((item) => item.id === draggedId); if (draggedId && draggedId !== card.id) moveHandCard(draggedId, index - (sourceIndex < index ? 1 : 0)); }} aria-label={`${card.rank} of ${card.suit}; select, then tap another card or drag to organize`} aria-pressed={selectedCard === card.id}><span className="card-rank">{RANK_LABEL[card.rank] ?? card.rank}</span><span className="card-suit">{SUIT_GLYPH[card.suit]}</span>{card.rank === wild && <span className="wild-mark">WILD</span>}</button>)}
                 {!roomData.hand.length && <span className="empty-hand">Your cards will appear here.</span>}
               </div>
               <div className="hand-actions">
+                {selection && <div className="hand-reorder" aria-label="Organize selected card"><span>ORGANIZE</span><button className="reorder-button" disabled={handSelectionIndex <= 0} onClick={() => moveHandCard(selection.id, handSelectionIndex - 1)} aria-label="Move selected card left"><ArrowLeft size={15} /></button><button className="reorder-button" disabled={handSelectionIndex < 0 || handSelectionIndex >= orderedHand.length - 1} onClick={() => moveHandCard(selection.id, handSelectionIndex + 1)} aria-label="Move selected card right"><ArrowRight size={15} /></button></div>}
                 {selection && <button className="primary-button" disabled={busy || !isMyTurn || roomData.game.phase !== "discard"} onClick={() => { void updateRoom("discard_card", { card_id: selection.id }); setSelectedCard(null); }}><ArrowDown size={16} /> Discard selected</button>}
                 {selection && canGoOut(roomData.hand.filter((card) => card.id !== selection.id), round) && <button className="out-button" disabled={busy || !isMyTurn || roomData.game.phase !== "discard"} onClick={() => { void updateRoom("discard_card", { card_id: selection.id, go_out: true }); setSelectedCard(null); }}><Crown size={16} /> Discard &amp; go out</button>}
                 {canDeclareOut && <button className="out-button" disabled={busy || !isMyTurn || roomData.game.phase !== "discard"} onClick={() => void updateRoom("declare_out")}><Crown size={16} /> Go out!</button>}
                 {!canDeclareOut && selection && roomData.game.phase === "discard" && roomData.hand.length > 3 && <span className="action-hint">Only a complete set of combinations can go out.</span>}
               </div>
-              <div className="meld-hint"><span className="hint-dot" /> Select a card to discard. You can only go out with your <b>entire</b> hand in valid combinations.</div>
+              <div className="meld-hint"><span className="hint-dot" /> Select a card, then tap another to place it before that card; drag or use the arrows too. To go out, discard one card if needed so your whole remaining hand is valid melds.</div>
             </div>
           </div>
         </main>
@@ -316,7 +352,7 @@ function App() {
 
       {showScoreboard && roomData && <div className="side-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowScoreboard(false); }}><aside className="score-drawer"><button className="modal-close" onClick={() => setShowScoreboard(false)} aria-label="Close scoreboard"><X size={19} /></button><span className="eyebrow">THE SCORE SHEET</span><h2>Scoreboard</h2><p>Lowest total wins after round 11.</p><ScoreTable scores={roomData.scores} me={playerId} /><div className="score-note"><Club size={16} /> Wild cards score zero. Valid melds don't count against your hand.</div></aside></div>}
 
-      {showRules && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowRules(false); }}><section className="rules-modal"><button className="modal-close" onClick={() => setShowRules(false)} aria-label="Close rules"><X size={19} /></button><span className="eyebrow">THE HOUSE RULES</span><h2>Three Thirteen</h2><p>Two players, 11 rounds, one very important discard pile.</p><ol><li>Draw from the deck or pick up the top discard.</li><li>Discard one card to finish your turn, unless your whole hand forms valid combinations and you go out.</li><li>Sets are 3+ cards of one rank. Straights are 3+ consecutive ranks in one suit. Wilds can fill missing cards; Aces are low.</li><li>Rounds use 3 through 13 cards. The current round's rank is wild, starting with 3s.</li><li>When a player goes out, the other player takes one final turn. Only cards that can't be grouped into melds score.</li></ol><div className="rules-callout">Aces are 1 point, face cards are 11–13, and this round's wilds are 0. Lowest cumulative score wins.</div><button className="primary-button wide" onClick={() => setShowRules(false)}>Got it <Check size={16} /></button></section></div>}
+      {showRules && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowRules(false); }}><section className="rules-modal"><button className="modal-close" onClick={() => setShowRules(false)} aria-label="Close rules"><X size={19} /></button><span className="eyebrow">THE HOUSE RULES</span><h2>Three Thirteen</h2><p>Two players, 11 rounds, one very important discard pile.</p><ol><li>Draw from the deck or pick up the top discard.</li><li>After drawing, discard one card. If the rest of your hand is valid melds, use “Discard &amp; go out.” If your whole hand is already melds, you can go out without discarding.</li><li>Sets are 3+ cards of one rank. Straights are 3+ consecutive ranks in one suit. Wilds can fill missing cards; Aces are low.</li><li>Rounds use 3 through 13 cards. The current round's rank is wild, starting with 3s.</li><li>When a player goes out, the other player takes one final turn. Only cards that can't be grouped into melds score.</li></ol><div className="rules-callout">Aces are 1 point, face cards are 11–13, and this round's wilds are 0. Lowest cumulative score wins.</div><button className="primary-button wide" onClick={() => setShowRules(false)}>Got it <Check size={16} /></button></section></div>}
 
       {screen === "lobby" && !roomData && <div className="lobby-footnote"><ShieldCheck size={14} /> Your table is private, and only your own cards are visible to you.</div>}
     </div>

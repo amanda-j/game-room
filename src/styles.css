@@ -154,7 +154,11 @@ button:focus-visible, input:focus-visible { outline: 3px solid #d5bd85; outline-
 .card-suit { align-self: flex-end; font: 24px/1 Georgia, serif; }
 .wild-mark { position: absolute; left: 7px; bottom: 9px; color: #a48b56; font-size: 6px; font-weight: 700; letter-spacing: .05em; }
 .empty-hand { padding: 30px; color: #d2dacd; font-size: 11px; }
-.hand-actions { display: flex; min-height: 42px; justify-content: center; align-items: center; gap: 9px; margin-top: 3px; }
+.hand-actions { display: flex; min-height: 42px; flex-wrap: wrap; justify-content: center; align-items: center; gap: 7px; margin-top: 3px; }
+.hand-reorder { display: flex; align-items: center; gap: 4px; padding: 3px 6px; border: 1px solid #d6dfd033; border-radius: 7px; background: #0c3028a8; }
+.hand-reorder > span { margin-right: 3px; color: #d3ddce; font-size: 7px; letter-spacing: .12em; }
+.reorder-button { display: grid; width: 29px; height: 29px; place-items: center; border: 1px solid #d6dfd044; border-radius: 5px; background: #f7f3e8; color: #294b3b; }
+.reorder-button:disabled { opacity: .35; }
 .hand-actions .primary-button { min-height: 36px; border-color: #ede5d0; background: #f8f3e7; color: #284537; }
 .out-button { min-height: 36px; border-color: #d6bd82; background: #d6bd82; color: #1c3b2e; }
 .action-hint { color: #d1d9ca; font-size: 9px; }
