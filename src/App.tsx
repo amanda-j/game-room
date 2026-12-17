@@ -1,0 +1,335 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  ArrowDown, ArrowLeft, ArrowRight, Check, ChevronDown, CircleHelp, Club, Crown,
+  Plus, RefreshCw, ShieldCheck, Sparkles, Users, X,
+} from "lucide-react";
+import { gameRegistry } from "./games/registry";
+import { canGoOut, wildRankForRound, type Card } from "./games/three-thirteen/rules";
+import { ensureAnonymousSession, gameRequest, isSupabaseConfigured, supabase } from "./lib/supabase";
+import "./styles.css";
+
+type Screen = "home" | "lobby" | "game" | "summary" | "finished";
+type Room = { id: string; code: string; status: string; host_id: string };
+type Player = { player_id: string; display_name: string; seat: number; connected: boolean };
+type PublicGame = {
+  room_id: string;
+  round: number;
+  status: string;
+  phase: string;
+  current_turn_player_id: string | null;
+  version: number;
+  out_player_id: string | null;
+  final_turn_player_id: string | null;
+  deck_remaining: number;
+};
+type Score = { player_id: string; display_name: string; total: number; round_score: number };
+type RoomData = {
+  room: Room;
+  players: Player[];
+  game: PublicGame;
+  scores: Score[];
+  hand: Card[];
+  top_discard: Card | null;
+  deck_count: number;
+  hand_counts: { player_id: string; card_count: number }[];
+};
+
+const SUIT_GLYPH: Record<Card["suit"], string> = { clubs: "♣", diamonds: "♦", hearts: "♥", spades: "♠" };
+const SUIT_RED = (suit: Card["suit"]) => suit === "hearts" || suit === "diamonds";
+const RANK_LABEL: Record<string, string> = { A: "A", J: "J", Q: "Q", K: "K" };
+const defaultName = () => window.localStorage.getItem("game-room-name") ?? "";
+
+function App() {
+  const [screen, setScreen] = useState<Screen>("home");
+  const [selectedGameId, setSelectedGameId] = useState("three-thirteen");
+  const [name, setName] = useState(defaultName);
+  const [joinCode, setJoinCode] = useState("");
+  const [roomData, setRoomData] = useState<RoomData | null>(null);
+  const [playerId, setPlayerId] = useState("");
+  const [selectedCard, setSelectedCard] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [showScoreboard, setShowScoreboard] = useState(false);
+  const [showRules, setShowRules] = useState(false);
+
+  const refreshRoom = useCallback(async (id: string) => {
+    if (!supabase) return;
+    const userId = await ensureAnonymousSession();
+    setPlayerId(userId);
+    const [
+      roomResult, playerResult, gameResult, handResult, discardResult, scoresResult, deckResult,
+    ] = await Promise.all([
+      supabase.from("rooms").select("id,code,status,host_id").eq("id", id).single(),
+      supabase.from("room_players").select("player_id,display_name,seat,connected").eq("room_id", id).order("seat"),
+      supabase.from("round_state").select("room_id,round,status,phase,current_turn_player_id,version,out_player_id,final_turn_player_id,deck_remaining").eq("room_id", id).single(),
+      supabase.from("player_hands").select("card").eq("room_id", id).eq("player_id", userId),
+      supabase.from("discards").select("card").eq("room_id", id).order("position", { ascending: false }).limit(1),
+      supabase.from("scoreboard").select("player_id,display_name,total,round_score").eq("room_id", id).order("seat"),
+      supabase.rpc("get_hand_counts", { p_room_id: id }),
+    ]);
+    const failed = [roomResult, playerResult, gameResult, handResult, discardResult, scoresResult, deckResult]
+      .find((result) => result.error);
+    if (failed?.error) throw failed.error;
+    if (!roomResult.data || !gameResult.data) throw new Error("That room is no longer available.");
+    setRoomData({
+      room: roomResult.data as Room,
+      players: (playerResult.data ?? []) as Player[],
+      game: gameResult.data as PublicGame,
+      hand: (handResult.data ?? []).map((row) => row.card as Card),
+      top_discard: discardResult.data?.[0]?.card as Card | undefined ?? null,
+      scores: (scoresResult.data ?? []) as Score[],
+      deck_count: gameResult.data.deck_remaining,
+      hand_counts: deckResult.data ?? [],
+    });
+    const status = gameResult.data.status;
+    setScreen(status === "finished" ? "finished" : status === "summary" ? "summary" : status === "playing" ? "game" : "lobby");
+  }, []);
+
+  useEffect(() => {
+    const savedRoom = window.localStorage.getItem("game-room-room");
+    if (!savedRoom || !supabase) return;
+    void refreshRoom(savedRoom).catch(() => window.localStorage.removeItem("game-room-room"));
+  }, [refreshRoom]);
+
+  useEffect(() => {
+    const client = supabase;
+    if (!roomData || !client) return;
+    const channel = client.channel(`room-${roomData.room.id}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "round_state", filter: `room_id=eq.${roomData.room.id}` }, () => void refreshRoom(roomData.room.id).catch(showError))
+      .on("postgres_changes", { event: "*", schema: "public", table: "room_players", filter: `room_id=eq.${roomData.room.id}` }, () => void refreshRoom(roomData.room.id).catch(showError))
+      .on("postgres_changes", { event: "*", schema: "public", table: "player_hands", filter: `room_id=eq.${roomData.room.id}` }, () => void refreshRoom(roomData.room.id).catch(showError))
+      .on("postgres_changes", { event: "*", schema: "public", table: "discards", filter: `room_id=eq.${roomData.room.id}` }, () => void refreshRoom(roomData.room.id).catch(showError))
+      .on("postgres_changes", { event: "*", schema: "public", table: "scoreboard", filter: `room_id=eq.${roomData.room.id}` }, () => void refreshRoom(roomData.room.id).catch(showError))
+      .subscribe();
+    return () => { void client.removeChannel(channel); };
+  }, [roomData?.room.id, refreshRoom]);
+
+  useEffect(() => {
+    if (!roomData || !supabase) return;
+    const timer = window.setInterval(() => {
+      void gameRequest("heartbeat", { room_id: roomData.room.id }).catch(showError);
+    }, 25_000);
+    return () => window.clearInterval(timer);
+  }, [roomData?.room.id]);
+
+  const showError = (reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason));
+  const doRequest = async (action: string, payload: Record<string, unknown>) => {
+    setError("");
+    setBusy(true);
+    try {
+      const response = await gameRequest<{ room_id?: string; room?: { id: string; code: string; status: string } }>(action, payload);
+      if (response.room_id) {
+        window.localStorage.setItem("game-room-room", response.room_id);
+        await refreshRoom(response.room_id);
+      } else if (response.room?.id) {
+        window.localStorage.setItem("game-room-room", response.room.id);
+        await refreshRoom(response.room.id);
+      } else if (roomData) {
+        await refreshRoom(roomData.room.id);
+      }
+    } catch (reason) {
+      showError(reason);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const saveName = () => {
+    const trimmed = name.trim().slice(0, 24);
+    if (!trimmed) return setError("Choose a player name first.");
+    window.localStorage.setItem("game-room-name", trimmed);
+    setName(trimmed);
+  };
+  const createRoom = () => {
+    saveName();
+    if (name.trim()) void doRequest("create_room", { display_name: name.trim().slice(0, 24), game_id: selectedGameId });
+  };
+  const joinRoom = () => {
+    saveName();
+    if (name.trim()) void doRequest("join_room", { code: joinCode.trim().toUpperCase(), display_name: name.trim().slice(0, 24) });
+  };
+  const updateRoom = async (action: string, payload: Record<string, unknown> = {}) => {
+    if (!roomData) return;
+    await doRequest(action, { room_id: roomData.room.id, expected_version: roomData.game.version, ...payload });
+  };
+  const opponent = roomData?.players.find((player) => player.player_id !== playerId);
+  const isMyTurn = roomData?.game.current_turn_player_id === playerId;
+  const round = roomData?.game.round ?? 1;
+  const wild = wildRankForRound(round);
+  const canDeclareOut = Boolean(roomData && canGoOut(roomData.hand, round));
+  const selection = roomData?.hand.find((card) => card.id === selectedCard);
+  const cardFace = (card: Card, small = false) => (
+    <span className={`playing-card ${SUIT_RED(card.suit) ? "red" : ""} ${small ? "small" : ""}`} key={card.id}>
+      <span className="card-rank">{RANK_LABEL[card.rank] ?? card.rank}</span>
+      <span className="card-suit">{SUIT_GLYPH[card.suit]}</span>
+    </span>
+  );
+  const currentGame = useMemo(() => gameRegistry.find((game) => game.id === selectedGameId)!, [selectedGameId]);
+
+  return (
+    <div className="app-shell">
+      <header className="topbar">
+        <button className="brand" onClick={() => { setScreen("home"); setError(""); }} aria-label="Return to The Game Room home">
+          <span className="brand-mark"><Club size={17} fill="currentColor" /></span>
+          <span>THE <b>GAME ROOM</b></span>
+        </button>
+        <div className="topbar-right">
+          {screen !== "home" && roomData && <span className="room-pill">ROOM <b>{roomData.room.code}</b></span>}
+          <button className="profile-chip" onClick={() => document.getElementById("player-name")?.focus()}>
+            <span className="avatar">{(name || "P").charAt(0).toUpperCase()}</span>
+            <span>{name || "Your profile"}</span><ChevronDown size={14} />
+          </button>
+        </div>
+      </header>
+
+      {error && <div className="notice" role="alert"><CircleHelp size={17} />{error}<button onClick={() => setError("")} aria-label="Dismiss error"><X size={15} /></button></div>}
+
+      {screen === "home" && (
+        <main className="home">
+          <section className="hero">
+            <div className="hero-copy">
+              <span className="eyebrow"><Sparkles size={14} /> A LITTLE LOUNGE FOR TWO</span>
+              <h1>THE GAME<br /><em>ROOM</em></h1>
+              <p>Your little corner of the internet to play together.</p>
+              <div className="profile-entry">
+                <label htmlFor="player-name">YOUR PLAYER NAME</label>
+                <input id="player-name" value={name} onChange={(event) => setName(event.target.value)} onBlur={saveName} maxLength={24} placeholder="What should we call you?" />
+              </div>
+            </div>
+            <div className="hero-art" aria-hidden="true">
+              <div className="lamp-glow" />
+              <div className="card-fan">
+                <div className="fan-card fan-back"><span>♣</span></div>
+                <div className="fan-card fan-mid"><span>♥</span></div>
+                <div className="fan-card fan-front"><b>3</b><span>♠</span><small>THIRTEEN</small></div>
+              </div>
+              <div className="table-stamp">EST. TONIGHT<br /><span>♡</span></div>
+            </div>
+          </section>
+          <section className="games-section">
+            <div className="section-heading">
+              <div><span className="eyebrow">PICK YOUR PLEASURE</span><h2>The game shelf</h2></div>
+              <span className="game-count">{gameRegistry.filter((game) => game.status === "available").length} GAME READY</span>
+            </div>
+            <div className="game-grid">
+              {gameRegistry.map((game) => {
+                const Icon = game.icon;
+                const available = game.status === "available";
+                return (
+                  <article className={`game-card ${game.accent} ${available ? "" : "coming"}`} key={game.id}>
+                    <div className="game-art">
+                      {available ? <><div className="mini-card"><b>3</b><span>♠</span></div><div className="mini-card second"><b>J</b><span>♥</span></div><div className="mini-card third"><b>7</b><span>♣</span></div></> : <Icon size={56} strokeWidth={1.2} />}
+                      <span className="availability">{available ? "READY TO PLAY" : "COMING SOON"}</span>
+                    </div>
+                    <div className="game-info">
+                      <div className="game-meta"><span>{game.players}</span><span className="dot" /><span>CLASSIC CARDS</span></div>
+                      <h3>{game.title}</h3>
+                      <p>{game.description}</p>
+                      {available ? <button className="primary-button wide" onClick={() => { setSelectedGameId(game.id); setError(""); setScreen("lobby"); }}><span>Play together</span><ArrowRight size={17} /></button>
+                        : <button className="muted-button wide" disabled>On the way</button>}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </section>
+          {roomData && <section className="resume-strip"><div><span className="eyebrow">YOUR TABLE IS SAVED</span><b>Room {roomData.room.code}</b><small>Pick up your game right where you left off.</small></div><button className="primary-button" onClick={() => setScreen(roomData.game.status === "playing" ? "game" : roomData.game.status === "summary" ? "summary" : roomData.game.status === "finished" ? "finished" : "lobby")}>Return to room <ArrowRight size={16} /></button></section>}
+          <footer className="home-footer"><ShieldCheck size={15} /> Just the two of you. Always a private table.</footer>
+        </main>
+      )}
+
+      {screen === "lobby" && (
+        <main className="lobby">
+          <button className="back-link" onClick={() => setScreen("home")}><ArrowLeft size={16} /> Back to the shelf</button>
+          <div className="lobby-title"><div className="game-icon"><Club size={24} /></div><div><span className="eyebrow">GAME LOBBY</span><h1>{currentGame.title}</h1></div><button className="icon-button" onClick={() => setShowRules(true)} aria-label="Game rules"><CircleHelp size={19} /></button></div>
+          <p className="lobby-intro">Gather at the table. Create a room for two, or join with your room code.</p>
+          <div className="lobby-grid">
+            <section className="lobby-card">
+              <span className="card-step">01 / HOST</span><h2>Make a room</h2><p>Start a new table and send the code to your favorite person.</p>
+              <button className="primary-button wide" disabled={busy || !isSupabaseConfigured} onClick={createRoom}><Plus size={17} /> Create a room</button>
+            </section>
+            <div className="or-divider">OR</div>
+            <section className="lobby-card">
+              <span className="card-step">02 / JOIN</span><h2>Have a code?</h2><p>Enter the six-character room code your player shared.</p>
+              <div className="join-form"><input aria-label="Room code" maxLength={6} value={joinCode} onChange={(event) => setJoinCode(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))} placeholder="ROOM CODE" /><button className="primary-button" disabled={busy || joinCode.length !== 6 || !isSupabaseConfigured} onClick={joinRoom}><ArrowRight size={18} /></button></div>
+            </section>
+          </div>
+          {!isSupabaseConfigured && <div className="setup-callout"><ShieldCheck size={18} /><div><b>Private play needs a connection.</b><br />Add your Supabase URL and publishable key to enable online rooms. Setup steps are in the README.</div></div>}
+        </main>
+      )}
+
+      {screen === "lobby" && roomData && (
+        <div className="modal-backdrop" role="presentation">
+          <section className="room-modal" role="dialog" aria-modal="true" aria-labelledby="room-title">
+            <button className="modal-close" onClick={() => { setRoomData(null); window.localStorage.removeItem("game-room-room"); setScreen("lobby"); }} aria-label="Leave room"><X size={19} /></button>
+            <div className="eyebrow">YOUR PRIVATE TABLE</div><h2 id="room-title">Room code <span>{roomData.room.code}</span></h2>
+            <p>Share this code with your person. Only two seats at this table.</p>
+            <div className="seat-list">{[0, 1].map((seat) => {
+              const player = roomData.players.find((item) => item.seat === seat + 1);
+              return <div className="seat" key={seat}><span className={`seat-avatar ${player ? "occupied" : ""}`}>{player ? player.display_name.charAt(0).toUpperCase() : <Users size={19} />}</span><div><b>{player?.display_name ?? "Waiting for your player…"}</b><small>{player ? (player.connected ? "At the table" : "Reconnecting") : "Seat open"}</small></div>{player?.player_id === roomData.room.host_id && <Crown size={16} />}</div>;
+            })}</div>
+            {roomData.players.length < 2 && <div className="waiting-note"><span className="pulse-dot" /> Waiting for one more player</div>}
+            <button className="primary-button wide" disabled={busy || roomData.players.length !== 2 || !roomData.players.every((player) => player.connected) || roomData.room.status === "playing"} onClick={() => void updateRoom("start_game")}><Club size={16} /> Start Three Thirteen</button>
+            <button className="text-button" onClick={() => { navigator.clipboard?.writeText(roomData.room.code); }}>Copy room code</button>
+          </section>
+        </div>
+      )}
+
+      {(screen === "game" || screen === "summary" || screen === "finished") && roomData && (
+        <main className="table-screen">
+          <div className="table-heading">
+            <button className="back-link" onClick={() => setShowScoreboard(true)}><ArrowLeft size={15} /> Room</button>
+            <div className="round-title"><span>ROUND {Math.min(round, 11)} <i>OF 11</i></span><h1>{roomData.game.status === "finished" ? "The final hand" : roomData.game.status === "summary" ? "Round's end" : "Three Thirteen"}</h1></div>
+            <button className="score-toggle" onClick={() => setShowScoreboard(true)}>Scoreboard <ChevronDown size={15} /></button>
+          </div>
+          <div className="table-felt">
+            <div className="opponent-row">
+              {[opponent].map((player) => <div className="opponent" key={player?.player_id ?? "waiting"}><div className="opponent-avatar">{player?.display_name.charAt(0).toUpperCase() ?? "?"}</div><div><b>{player?.display_name ?? "Your player"}</b><small>{roomData.game.current_turn_player_id === player?.player_id ? "Their turn" : player?.connected ? "At the table" : "Reconnecting"}</small></div><span className="card-count">{player ? `${roomData.hand_counts.find((item) => item.player_id === player.player_id)?.card_count ?? 0} cards` : "—"}</span></div>)}
+            </div>
+            <div className="felt-center">
+              <div className="wild-badge"><Sparkles size={14} /><span>WILD THIS ROUND</span><b>{wild}</b></div>
+              <div className="piles">
+                <div className="pile"><span className="pile-label">DRAW PILE</span><button className="deck-back" disabled={!isMyTurn || roomData.game.phase !== "draw" || busy || roomData.deck_count === 0} onClick={() => void updateRoom("draw_card")} aria-label="Draw a card"><span>✦</span><small>THIRTEEN</small></button><span className="pile-count">{roomData.deck_count} cards</span></div>
+                <div className="pile"><span className="pile-label">DISCARD PILE</span><button className="discard-slot" disabled={!roomData.top_discard || !isMyTurn || roomData.game.phase !== "draw" || busy} onClick={() => void updateRoom("take_discard")} aria-label="Pick up the top discard">{roomData.top_discard ? cardFace(roomData.top_discard) : <span className="empty-pile">—</span>}</button><span className="pile-count">{roomData.top_discard ? `Top card · ${roomData.top_discard.rank}${SUIT_GLYPH[roomData.top_discard.suit]}` : "No cards yet"}</span></div>
+              </div>
+              <div className="turn-banner">{isMyTurn ? <><span className="turn-dot" />{roomData.game.final_turn_player_id === playerId ? `Your final turn — ${roomData.game.phase === "draw" ? "draw a card" : "discard or go out"}` : roomData.game.phase === "draw" ? "Your turn — draw a card" : "Your turn — discard or go out"}</> : <><span className="turn-dot muted" />{roomData.game.out_player_id ? `${opponent?.display_name ?? "Your player"} is taking their final turn` : `${opponent?.display_name ?? "Your player"} is playing`}</>}</div>
+            </div>
+            <div className="hand-area">
+              <div className="hand-topline"><span>YOUR HAND <b>{roomData.hand.length}</b></span><button className="rules-link" onClick={() => setShowRules(true)}>How to play <CircleHelp size={14} /></button></div>
+              <div className="hand-cards">
+                {roomData.hand.map((card) => <button className={`hand-card-button ${selectedCard === card.id ? "selected" : ""} ${SUIT_RED(card.suit) ? "red" : ""}`} key={card.id} onClick={() => setSelectedCard(selectedCard === card.id ? null : card.id)} disabled={!isMyTurn || roomData.game.phase !== "discard"} aria-label={`${card.rank} of ${card.suit}`}><span className="card-rank">{RANK_LABEL[card.rank] ?? card.rank}</span><span className="card-suit">{SUIT_GLYPH[card.suit]}</span>{card.rank === wild && <span className="wild-mark">WILD</span>}</button>)}
+                {!roomData.hand.length && <span className="empty-hand">Your cards will appear here.</span>}
+              </div>
+              <div className="hand-actions">
+                {selection && <button className="primary-button" disabled={busy || !isMyTurn || roomData.game.phase !== "discard"} onClick={() => { void updateRoom("discard_card", { card_id: selection.id }); setSelectedCard(null); }}><ArrowDown size={16} /> Discard selected</button>}
+                {selection && canGoOut(roomData.hand.filter((card) => card.id !== selection.id), round) && <button className="out-button" disabled={busy || !isMyTurn || roomData.game.phase !== "discard"} onClick={() => { void updateRoom("discard_card", { card_id: selection.id, go_out: true }); setSelectedCard(null); }}><Crown size={16} /> Discard &amp; go out</button>}
+                {canDeclareOut && <button className="out-button" disabled={busy || !isMyTurn || roomData.game.phase !== "discard"} onClick={() => void updateRoom("declare_out")}><Crown size={16} /> Go out!</button>}
+                {!canDeclareOut && selection && roomData.game.phase === "discard" && roomData.hand.length > 3 && <span className="action-hint">Only a complete set of combinations can go out.</span>}
+              </div>
+              <div className="meld-hint"><span className="hint-dot" /> Select a card to discard. You can only go out with your <b>entire</b> hand in valid combinations.</div>
+            </div>
+          </div>
+        </main>
+      )}
+
+      {screen === "summary" && roomData && <div className="modal-backdrop"><section className="summary-modal"><div className="summary-icon"><Check size={25} /></div><span className="eyebrow">ROUND {round} COMPLETE</span><h2>Nice hand.</h2><p>Unmatched cards count toward your score. Cards in valid combinations stay off the board.</p><ScoreTable scores={roomData.scores} me={playerId} /><button className="primary-button wide" disabled={busy} onClick={() => void updateRoom(round >= 11 ? "complete_game" : "next_round")}>{round >= 11 ? "See final scores" : "Deal the next round"} <ArrowRight size={16} /></button></section></div>}
+      {screen === "finished" && roomData && <div className="modal-backdrop"><section className="summary-modal celebration"><div className="confetti">✦　✧　✦</div><div className="summary-icon"><Crown size={26} /></div><span className="eyebrow">THAT'S A WRAP</span><h2>Well played.</h2><p>Lowest score takes the crown. Thanks for sharing the table.</p><ScoreTable scores={roomData.scores} me={playerId} final /><button className="primary-button wide" disabled={busy} onClick={() => void updateRoom("restart_game")}>Start a new game <RefreshCw size={16} /></button></section></div>}
+
+      {showScoreboard && roomData && <div className="side-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowScoreboard(false); }}><aside className="score-drawer"><button className="modal-close" onClick={() => setShowScoreboard(false)} aria-label="Close scoreboard"><X size={19} /></button><span className="eyebrow">THE SCORE SHEET</span><h2>Scoreboard</h2><p>Lowest total wins after round 11.</p><ScoreTable scores={roomData.scores} me={playerId} /><div className="score-note"><Club size={16} /> Wild cards score zero. Valid melds don't count against your hand.</div></aside></div>}
+
+      {showRules && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowRules(false); }}><section className="rules-modal"><button className="modal-close" onClick={() => setShowRules(false)} aria-label="Close rules"><X size={19} /></button><span className="eyebrow">THE HOUSE RULES</span><h2>Three Thirteen</h2><p>Two players, 11 rounds, one very important discard pile.</p><ol><li>Draw from the deck or pick up the top discard.</li><li>Discard one card to finish your turn, unless your whole hand forms valid combinations and you go out.</li><li>Sets are 3+ cards of one rank. Straights are 3+ consecutive ranks in one suit. Wilds can fill missing cards; Aces are low.</li><li>Rounds use 3 through 13 cards. The current round's rank is wild, starting with 3s.</li><li>When a player goes out, the other player takes one final turn. Only cards that can't be grouped into melds score.</li></ol><div className="rules-callout">Aces are 1 point, face cards are 11–13, and this round's wilds are 0. Lowest cumulative score wins.</div><button className="primary-button wide" onClick={() => setShowRules(false)}>Got it <Check size={16} /></button></section></div>}
+
+      {screen === "lobby" && !roomData && <div className="lobby-footnote"><ShieldCheck size={14} /> Your table is private, and only your own cards are visible to you.</div>}
+    </div>
+  );
+}
+
+function ScoreTable({ scores, me, final = false }: { scores: Score[]; me: string; final?: boolean }) {
+  const winner = final && scores.length ? [...scores].sort((a, b) => a.total - b.total)[0]?.player_id : "";
+  return <div className={`score-table ${final ? "final-scores" : ""}`}>
+    <div className="score-head"><span>PLAYER</span>{!final && <span>THIS ROUND</span>}<span>TOTAL</span></div>
+    {scores.map((score) => <div className={`score-line ${winner === score.player_id ? "winner" : ""}`} key={score.player_id}><div><span className="score-avatar">{score.display_name.charAt(0).toUpperCase()}</span><b>{score.display_name}{score.player_id === me ? " (you)" : ""}</b>{winner === score.player_id && <Crown size={14} />}</div>{!final && <strong>{score.round_score}</strong>}<span>{score.total}</span></div>)}
+    {!scores.length && <div className="score-empty">Scores will appear when the round ends.</div>}
+  </div>;
+}
+
+export default App;
