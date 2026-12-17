@@ -1,0 +1,4 @@
+project_id = "the-game-room"
+
+[functions.game-room]
+verify_jwt = true
