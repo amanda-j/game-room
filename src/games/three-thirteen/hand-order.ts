@@ -8,3 +8,20 @@ export function moveCardId(ids: string[], cardId: string, targetIndex: number): 
   next.splice(destination, 0, moved);
   return next;
 }
+
+export function distributeIntoRows<T>(items: readonly T[], maxItemsPerRow: number): T[][] {
+  if (items.length === 0) return [];
+
+  const capacity = Math.max(1, Math.floor(maxItemsPerRow));
+  const rowCount = Math.ceil(items.length / capacity);
+  const baseRowSize = Math.floor(items.length / rowCount);
+  const extraCards = items.length % rowCount;
+  let offset = 0;
+
+  return Array.from({ length: rowCount }, (_, index) => {
+    const rowSize = baseRowSize + (index < extraCards ? 1 : 0);
+    const row = items.slice(offset, offset + rowSize);
+    offset += rowSize;
+    return row;
+  });
+}

@@ -1,11 +1,11 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown, ArrowLeft, ArrowRight, Check, ChevronDown, CircleHelp, Club, Crown,
   Plus, RefreshCw, ShieldCheck, Sparkles, Users, X,
 } from "lucide-react";
 import { gameRegistry } from "./games/registry";
 import { canGoOut, wildRankForRound, type Card } from "./games/three-thirteen/rules";
-import { moveCardId } from "./games/three-thirteen/hand-order";
+import { distributeIntoRows, moveCardId } from "./games/three-thirteen/hand-order";
 import { ensureAnonymousSession, gameRequest, isSupabaseConfigured, supabase } from "./lib/supabase";
 import "./styles.css";
 
@@ -52,7 +52,7 @@ function App() {
   const [dropTargetIndex, setDropTargetIndex] = useState<number | null>(null);
   const [dragHoveredCardIndex, setDragHoveredCardIndex] = useState<number | null>(null);
   const [handOrder, setHandOrder] = useState<string[]>([]);
-  const [handRowCount, setHandRowCount] = useState(1);
+  const [handCardsPerRow, setHandCardsPerRow] = useState(1);
   const handCardsRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -107,16 +107,24 @@ function App() {
     setHandOrder(savedOrder?.split(",").filter(Boolean) ?? []);
   }, [roomData?.room.id]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = handCardsRef.current;
     if (!node || typeof ResizeObserver === "undefined") return;
     const updateRows = () => {
-      const rowTops = new Set(
-        Array.from(node.querySelectorAll<HTMLElement>(".hand-card-button"))
-          .map((card) => card.offsetTop),
-      );
-      const count = Math.max(1, rowTops.size);
-      setHandRowCount((current) => current === count ? current : count);
+      const card = node.querySelector<HTMLElement>(".hand-card-button");
+      if (!card) return;
+      const cardWidth = card.getBoundingClientRect().width;
+      const cardMargin = Number.parseFloat(getComputedStyle(card).marginLeft) || 0;
+      const slot = node.querySelector<HTMLElement>(".hand-drop-slot");
+      const slotWidth = slot?.getBoundingClientRect().width ?? 0;
+      const slotMargin = slot ? Number.parseFloat(getComputedStyle(slot).marginRight) || 0 : 0;
+      const availableWidth = node.clientWidth - 8;
+      const firstCardWidth = cardWidth + slotWidth + slotMargin;
+      const cardStep = cardWidth + cardMargin + slotWidth + slotMargin;
+      const count = slotWidth
+        ? Math.floor((availableWidth - firstCardWidth) / cardStep) + 1
+        : Math.floor((availableWidth - cardWidth) / cardStep) + 1;
+      setHandCardsPerRow((current) => current === Math.max(1, count) ? current : Math.max(1, count));
     };
     const observer = new ResizeObserver(updateRows);
     observer.observe(node);
@@ -194,6 +202,10 @@ function App() {
       (positions.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (positions.get(b.id) ?? Number.MAX_SAFE_INTEGER),
     );
   }, [handOrder, roomData?.hand]);
+  const handRows = useMemo(
+    () => distributeIntoRows(orderedHand.map((card, index) => ({ card, index })), handCardsPerRow),
+    [orderedHand, handCardsPerRow],
+  );
   const handOrderKey = roomData ? `game-room-hand-order:${roomData.room.id}` : "";
   const persistHandOrder = (ids: string[]) => {
     const handIds = new Set(roomData?.hand.map((card) => card.id) ?? []);
@@ -330,7 +342,7 @@ function App() {
             <div className="round-title"><span>ROUND {Math.min(round, 11)} <i>OF 11</i></span><h1>{roomData.game.status === "finished" ? "The final hand" : roomData.game.status === "summary" ? "Round's end" : "Three Thirteen"}</h1></div>
             <button className="score-toggle" onClick={() => setShowScoreboard(true)}>Scoreboard <ChevronDown size={15} /></button>
           </div>
-          <div className={`table-felt ${handRowCount > 1 ? `multi-hand-rows hand-row-count-${handRowCount}` : ""}`}>
+          <div className={`table-felt ${handRows.length > 1 ? `multi-hand-rows hand-row-count-${handRows.length}` : ""}`}>
             <div className="opponent-row">
               {[opponent].map((player) => <div className="opponent" key={player?.player_id ?? "waiting"}><div className="opponent-avatar">{player?.display_name.charAt(0).toUpperCase() ?? "?"}</div><div><b>{player?.display_name ?? "Your player"}</b><small>{roomData.game.current_turn_player_id === player?.player_id ? "Their turn" : player?.connected ? "At the table" : "Reconnecting"}</small></div><span className="card-count">{player ? `${roomData.hand_counts.find((item) => item.player_id === player.player_id)?.card_count ?? 0} cards` : "—"}</span></div>)}
             </div>
@@ -345,7 +357,8 @@ function App() {
             <div className="hand-area">
               <div className="hand-topline"><span>YOUR HAND <b>{roomData.hand.length}</b></span><button className="rules-link" onClick={() => setShowRules(true)}>How to play <CircleHelp size={14} /></button></div>
               <div ref={handCardsRef} className={`hand-cards ${selectedCard || draggedCardId ? "organizing" : ""} ${draggedCardId ? "dragging" : ""}`}>
-                {orderedHand.map((card, index) => <Fragment key={card.id}>
+                {handRows.map((row, rowIndex) => <div className="hand-row" key={rowIndex}>
+                  {row.map(({ card, index }, cardIndex) => <Fragment key={card.id}>
                   {(selectedCard || draggedCardId) && <button className={`hand-drop-slot ${dropTargetIndex === index ? "active" : ""}`} onClick={() => {
                     if (selectedCard) {
                       moveHandCard(selectedCard, index - (handSelectionIndex < index ? 1 : 0));
@@ -361,7 +374,7 @@ function App() {
                     setDropTargetIndex(null);
                     setDragHoveredCardIndex(null);
                   }} aria-label={`Place selected card before ${card.rank} of ${card.suit}`} title={`Place before ${card.rank} ${SUIT_GLYPH[card.suit]}`} />}
-                  <button className={`hand-card-button ${selectedCard === card.id ? "selected" : ""} ${SUIT_RED(card.suit) ? "red" : ""} ${dragHoveredCardIndex === index ? "dock-hovered" : ""} ${dragHoveredCardIndex !== null && Math.abs(dragHoveredCardIndex - index) === 1 ? "dock-neighbor" : ""}`} draggable onClick={() => setSelectedCard(selectedCard === card.id ? null : card.id)} onDragStart={(event) => {
+                  <button className={`hand-card-button ${cardIndex === 0 ? "row-first" : ""} ${selectedCard === card.id ? "selected" : ""} ${SUIT_RED(card.suit) ? "red" : ""} ${dragHoveredCardIndex === index ? "dock-hovered" : ""} ${dragHoveredCardIndex !== null && Math.abs(dragHoveredCardIndex - index) === 1 ? "dock-neighbor" : ""}`} draggable onClick={() => setSelectedCard(selectedCard === card.id ? null : card.id)} onDragStart={(event) => {
                     event.dataTransfer.setData("text/plain", card.id);
                     event.dataTransfer.effectAllowed = "move";
                     setDraggedCardId(card.id);
@@ -385,7 +398,7 @@ function App() {
                     setDragHoveredCardIndex(null);
                   }} onDragEnd={() => { setDraggedCardId(null); setDropTargetIndex(null); setDragHoveredCardIndex(null); }} aria-label={`${card.rank} of ${card.suit}; drag to an insertion marker or select`} aria-pressed={selectedCard === card.id}><span className="card-rank">{RANK_LABEL[card.rank] ?? card.rank}</span><span className="card-suit">{SUIT_GLYPH[card.suit]}</span>{card.rank === wild && <span className="wild-mark">WILD</span>}</button>
                 </Fragment>)}
-                {(selectedCard || draggedCardId) && <button className={`hand-drop-slot end ${dropTargetIndex === orderedHand.length ? "active" : ""}`} onClick={() => {
+                {(selectedCard || draggedCardId) && rowIndex === handRows.length - 1 && <button className={`hand-drop-slot end ${dropTargetIndex === orderedHand.length ? "active" : ""}`} onClick={() => {
                   if (selectedCard) {
                     moveHandCard(selectedCard, orderedHand.length - (handSelectionIndex < orderedHand.length ? 1 : 0));
                     setSelectedCard(null);
@@ -400,6 +413,7 @@ function App() {
                   setDropTargetIndex(null);
                   setDragHoveredCardIndex(null);
                 }} aria-label="Place selected card at the end of your hand" title="Place at end" />}
+                </div>)}
                 {!roomData.hand.length && <span className="empty-hand">Your cards will appear here.</span>}
               </div>
               <div className="hand-actions">
