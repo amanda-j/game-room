@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown, ArrowLeft, ArrowRight, Check, ChevronDown, CircleHelp, Club, Crown,
   Plus, RefreshCw, ShieldCheck, Sparkles, Users, X,
@@ -52,6 +52,8 @@ function App() {
   const [dropTargetIndex, setDropTargetIndex] = useState<number | null>(null);
   const [dragHoveredCardIndex, setDragHoveredCardIndex] = useState<number | null>(null);
   const [handOrder, setHandOrder] = useState<string[]>([]);
+  const [handRowCount, setHandRowCount] = useState(1);
+  const handCardsRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [showScoreboard, setShowScoreboard] = useState(false);
@@ -104,6 +106,23 @@ function App() {
     const savedOrder = window.localStorage.getItem(`game-room-hand-order:${roomData.room.id}`);
     setHandOrder(savedOrder?.split(",").filter(Boolean) ?? []);
   }, [roomData?.room.id]);
+
+  useEffect(() => {
+    const node = handCardsRef.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const updateRows = () => {
+      const rowTops = new Set(
+        Array.from(node.querySelectorAll<HTMLElement>(".hand-card-button"))
+          .map((card) => card.offsetTop),
+      );
+      const count = Math.max(1, rowTops.size);
+      setHandRowCount((current) => current === count ? current : count);
+    };
+    const observer = new ResizeObserver(updateRows);
+    observer.observe(node);
+    updateRows();
+    return () => observer.disconnect();
+  }, [roomData?.hand.length, selectedCard, draggedCardId, screen]);
 
   useEffect(() => {
     const client = supabase;
@@ -311,7 +330,7 @@ function App() {
             <div className="round-title"><span>ROUND {Math.min(round, 11)} <i>OF 11</i></span><h1>{roomData.game.status === "finished" ? "The final hand" : roomData.game.status === "summary" ? "Round's end" : "Three Thirteen"}</h1></div>
             <button className="score-toggle" onClick={() => setShowScoreboard(true)}>Scoreboard <ChevronDown size={15} /></button>
           </div>
-          <div className="table-felt">
+          <div className={`table-felt ${handRowCount > 1 ? `multi-hand-rows hand-row-count-${handRowCount}` : ""}`}>
             <div className="opponent-row">
               {[opponent].map((player) => <div className="opponent" key={player?.player_id ?? "waiting"}><div className="opponent-avatar">{player?.display_name.charAt(0).toUpperCase() ?? "?"}</div><div><b>{player?.display_name ?? "Your player"}</b><small>{roomData.game.current_turn_player_id === player?.player_id ? "Their turn" : player?.connected ? "At the table" : "Reconnecting"}</small></div><span className="card-count">{player ? `${roomData.hand_counts.find((item) => item.player_id === player.player_id)?.card_count ?? 0} cards` : "—"}</span></div>)}
             </div>
@@ -325,7 +344,7 @@ function App() {
             </div>
             <div className="hand-area">
               <div className="hand-topline"><span>YOUR HAND <b>{roomData.hand.length}</b></span><button className="rules-link" onClick={() => setShowRules(true)}>How to play <CircleHelp size={14} /></button></div>
-              <div className={`hand-cards ${selectedCard || draggedCardId ? "organizing" : ""} ${draggedCardId ? "dragging" : ""}`}>
+              <div ref={handCardsRef} className={`hand-cards ${selectedCard || draggedCardId ? "organizing" : ""} ${draggedCardId ? "dragging" : ""}`}>
                 {orderedHand.map((card, index) => <Fragment key={card.id}>
                   {(selectedCard || draggedCardId) && <button className={`hand-drop-slot ${dropTargetIndex === index ? "active" : ""}`} onClick={() => {
                     if (selectedCard) {
