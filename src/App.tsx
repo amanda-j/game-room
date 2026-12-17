@@ -325,7 +325,7 @@ function App() {
             </div>
             <div className="hand-area">
               <div className="hand-topline"><span>YOUR HAND <b>{roomData.hand.length}</b></span><button className="rules-link" onClick={() => setShowRules(true)}>How to play <CircleHelp size={14} /></button></div>
-              <div className={`hand-cards ${selectedCard || draggedCardId ? "organizing" : ""}`}>
+              <div className={`hand-cards ${selectedCard || draggedCardId ? "organizing" : ""} ${draggedCardId ? "dragging" : ""}`}>
                 {orderedHand.map((card, index) => <Fragment key={card.id}>
                   {(selectedCard || draggedCardId) && <button className={`hand-drop-slot ${dropTargetIndex === index ? "active" : ""}`} onClick={() => {
                     if (selectedCard) {
@@ -371,7 +371,7 @@ function App() {
                 {canDeclareOut && <button className="out-button" disabled={busy || !isMyTurn || roomData.game.phase !== "discard"} onClick={() => void updateRoom("declare_out")}><Crown size={16} /> Go out!</button>}
                 {!canDeclareOut && selection && roomData.game.phase === "discard" && roomData.hand.length > 3 && <span className="action-hint">Only a complete set of combinations can go out.</span>}
               </div>
-              <div className="meld-hint"><span className="hint-dot" /> {selection ? `Moving ${selection.rank}${SUIT_GLYPH[selection.suit]} — tap a highlighted gap to place it.` : "Select or drag a card to reveal its insertion points."} Use the arrows to nudge it. To go out, discard one card if needed so your whole remaining hand is valid melds.</div>
+              <div className="meld-hint"><span className="hint-dot" /> {draggedCardId ? "Drop the card into the highlighted slot to place it there." : selection ? `Selected ${selection.rank}${SUIT_GLYPH[selection.suit]} — drag it to the highlighted slot.` : "Drag any card to reveal clear insertion points."} Use the arrows to nudge it. To go out, discard one card if needed so your whole remaining hand is valid melds.</div>
             </div>
           </div>
         </main>
