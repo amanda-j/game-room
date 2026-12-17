@@ -146,9 +146,14 @@ button:focus-visible, input:focus-visible { outline: 3px solid #d5bd85; outline-
 .hand-topline b { display: inline-grid; width: 18px; height: 18px; place-items: center; margin-left: 4px; border-radius: 50%; background: #d4bd7d; color: #19372c; font-size: 9px; }
 .rules-link { display: inline-flex; align-items: center; gap: 5px; border: 0; background: none; color: #d5d9c8; font-size: 9px; }
 .hand-cards { display: flex; max-width: 90%; overflow-x: auto; padding: 3px 4px 9px; }
+.hand-drop-slot { position: relative; z-index: 4; width: 15px; height: 91px; flex: 0 0 15px; margin-right: -5px; padding: 0; border: 0; background: transparent; }
+.hand-drop-slot::after { position: absolute; top: 8px; bottom: 8px; left: 6px; width: 3px; border-radius: 4px; background: transparent; content: ""; transition: background .15s, box-shadow .15s; }
+.hand-cards.organizing .hand-drop-slot::after { background: #e6d6a360; }
+.hand-drop-slot:hover::after, .hand-drop-slot.active::after { background: #f0cf75; box-shadow: 0 0 0 4px #f0cf752b; }
 .hand-card-button { position: relative; display: flex; width: 61px; height: 91px; flex: 0 0 61px; flex-direction: column; justify-content: space-between; margin-left: -5px; padding: 9px; border: 1px solid #e5dfd0; border-radius: 7px; background: #fffdf7; color: #263c32; box-shadow: 0 3px 9px #0e2b2377; text-align: left; transition: transform .16s; }
 .hand-card-button:first-child { margin-left: 0; }
 .hand-card-button:hover:not(:disabled), .hand-card-button.selected { z-index: 2; transform: translateY(-9px); }
+.hand-card-button.selected { outline: 2px solid #edcd78; outline-offset: 2px; }
 .hand-card-button.red, .playing-card.red { color: #ad514b; }
 .card-rank { font: 600 18px var(--serif); }
 .card-suit { align-self: flex-end; font: 24px/1 Georgia, serif; }
@@ -285,6 +290,8 @@ button:focus-visible, input:focus-visible { outline: 3px solid #d5bd85; outline-
   .hand-topline { width: 86%; }
   .hand-cards { max-width: 94%; }
   .hand-card-button { width: 53px; height: 80px; flex-basis: 53px; padding: 7px; }
+  .hand-drop-slot { width: 19px; height: 80px; flex-basis: 19px; margin-right: -6px; }
+  .hand-drop-slot::after { left: 8px; }
   .hand-card-button .card-rank { font-size: 16px; }
   .hand-card-button .card-suit { font-size: 21px; }
   .meld-hint { max-width: 91%; justify-content: center; flex-wrap: wrap; line-height: 1.4; font-size: 7px; }

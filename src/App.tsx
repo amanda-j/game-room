@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowDown, ArrowLeft, ArrowRight, Check, ChevronDown, CircleHelp, Club, Crown,
   Plus, RefreshCw, ShieldCheck, Sparkles, Users, X,
@@ -48,6 +48,8 @@ function App() {
   const [roomData, setRoomData] = useState<RoomData | null>(null);
   const [playerId, setPlayerId] = useState("");
   const [selectedCard, setSelectedCard] = useState<string | null>(null);
+  const [draggedCardId, setDraggedCardId] = useState<string | null>(null);
+  const [dropTargetIndex, setDropTargetIndex] = useState<number | null>(null);
   const [handOrder, setHandOrder] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -323,25 +325,53 @@ function App() {
             </div>
             <div className="hand-area">
               <div className="hand-topline"><span>YOUR HAND <b>{roomData.hand.length}</b></span><button className="rules-link" onClick={() => setShowRules(true)}>How to play <CircleHelp size={14} /></button></div>
-              <div className="hand-cards">
-                {orderedHand.map((card, index) => <button className={`hand-card-button ${selectedCard === card.id ? "selected" : ""} ${SUIT_RED(card.suit) ? "red" : ""}`} key={card.id} draggable onClick={() => {
-                  if (selectedCard && selectedCard !== card.id) {
-                    moveHandCard(selectedCard, index - (orderedHand.findIndex((item) => item.id === selectedCard) < index ? 1 : 0));
+              <div className={`hand-cards ${selectedCard || draggedCardId ? "organizing" : ""}`}>
+                {orderedHand.map((card, index) => <Fragment key={card.id}>
+                  {(selectedCard || draggedCardId) && <button className={`hand-drop-slot ${dropTargetIndex === index ? "active" : ""}`} onClick={() => {
+                    if (selectedCard) {
+                      moveHandCard(selectedCard, index - (handSelectionIndex < index ? 1 : 0));
+                      setSelectedCard(null);
+                    }
+                  }} onDragOver={(event) => { event.preventDefault(); if (draggedCardId) setDropTargetIndex(index); }} onDrop={(event) => {
+                    event.preventDefault();
+                    const movingId = event.dataTransfer.getData("text/plain") || draggedCardId;
+                    const sourceIndex = orderedHand.findIndex((item) => item.id === movingId);
+                    if (movingId) moveHandCard(movingId, index - (sourceIndex < index ? 1 : 0));
+                    setDraggedCardId(null);
                     setSelectedCard(null);
-                  } else {
-                    setSelectedCard(selectedCard === card.id ? null : card.id);
+                    setDropTargetIndex(null);
+                  }} aria-label={`Place selected card before ${card.rank} of ${card.suit}`} title={`Place before ${card.rank} ${SUIT_GLYPH[card.suit]}`} />}
+                  <button className={`hand-card-button ${selectedCard === card.id ? "selected" : ""} ${SUIT_RED(card.suit) ? "red" : ""}`} draggable onClick={() => setSelectedCard(selectedCard === card.id ? null : card.id)} onDragStart={(event) => {
+                    event.dataTransfer.setData("text/plain", card.id);
+                    event.dataTransfer.effectAllowed = "move";
+                    setDraggedCardId(card.id);
+                    setSelectedCard(card.id);
+                  }} onDragEnd={() => { setDraggedCardId(null); setDropTargetIndex(null); }} aria-label={`${card.rank} of ${card.suit}; drag to an insertion marker or select`} aria-pressed={selectedCard === card.id}><span className="card-rank">{RANK_LABEL[card.rank] ?? card.rank}</span><span className="card-suit">{SUIT_GLYPH[card.suit]}</span>{card.rank === wild && <span className="wild-mark">WILD</span>}</button>
+                </Fragment>)}
+                {(selectedCard || draggedCardId) && <button className={`hand-drop-slot end ${dropTargetIndex === orderedHand.length ? "active" : ""}`} onClick={() => {
+                  if (selectedCard) {
+                    moveHandCard(selectedCard, orderedHand.length - (handSelectionIndex < orderedHand.length ? 1 : 0));
+                    setSelectedCard(null);
                   }
-                }} onDragStart={(event) => { event.dataTransfer.setData("text/plain", card.id); event.dataTransfer.effectAllowed = "move"; }} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const draggedId = event.dataTransfer.getData("text/plain"); const sourceIndex = orderedHand.findIndex((item) => item.id === draggedId); if (draggedId && draggedId !== card.id) moveHandCard(draggedId, index - (sourceIndex < index ? 1 : 0)); }} aria-label={`${card.rank} of ${card.suit}; select, then tap another card or drag to organize`} aria-pressed={selectedCard === card.id}><span className="card-rank">{RANK_LABEL[card.rank] ?? card.rank}</span><span className="card-suit">{SUIT_GLYPH[card.suit]}</span>{card.rank === wild && <span className="wild-mark">WILD</span>}</button>)}
+                }} onDragOver={(event) => { event.preventDefault(); if (draggedCardId) setDropTargetIndex(orderedHand.length); }} onDrop={(event) => {
+                  event.preventDefault();
+                  const movingId = event.dataTransfer.getData("text/plain") || draggedCardId;
+                  const sourceIndex = orderedHand.findIndex((item) => item.id === movingId);
+                  if (movingId) moveHandCard(movingId, orderedHand.length - (sourceIndex < orderedHand.length ? 1 : 0));
+                  setDraggedCardId(null);
+                  setSelectedCard(null);
+                  setDropTargetIndex(null);
+                }} aria-label="Place selected card at the end of your hand" title="Place at end" />}
                 {!roomData.hand.length && <span className="empty-hand">Your cards will appear here.</span>}
               </div>
               <div className="hand-actions">
-                {selection && <div className="hand-reorder" aria-label="Organize selected card"><span>ORGANIZE</span><button className="reorder-button" disabled={handSelectionIndex <= 0} onClick={() => moveHandCard(selection.id, handSelectionIndex - 1)} aria-label="Move selected card left"><ArrowLeft size={15} /></button><button className="reorder-button" disabled={handSelectionIndex < 0 || handSelectionIndex >= orderedHand.length - 1} onClick={() => moveHandCard(selection.id, handSelectionIndex + 1)} aria-label="Move selected card right"><ArrowRight size={15} /></button></div>}
+                {selection && <div className="hand-reorder" aria-label="Organize selected card"><span>MOVE SELECTED</span><button className="reorder-button" disabled={handSelectionIndex <= 0} onClick={() => moveHandCard(selection.id, handSelectionIndex - 1)} aria-label="Move selected card left"><ArrowLeft size={15} /></button><button className="reorder-button" disabled={handSelectionIndex < 0 || handSelectionIndex >= orderedHand.length - 1} onClick={() => moveHandCard(selection.id, handSelectionIndex + 1)} aria-label="Move selected card right"><ArrowRight size={15} /></button></div>}
                 {selection && <button className="primary-button" disabled={busy || !isMyTurn || roomData.game.phase !== "discard"} onClick={() => { void updateRoom("discard_card", { card_id: selection.id }); setSelectedCard(null); }}><ArrowDown size={16} /> Discard selected</button>}
                 {selection && canGoOut(roomData.hand.filter((card) => card.id !== selection.id), round) && <button className="out-button" disabled={busy || !isMyTurn || roomData.game.phase !== "discard"} onClick={() => { void updateRoom("discard_card", { card_id: selection.id, go_out: true }); setSelectedCard(null); }}><Crown size={16} /> Discard &amp; go out</button>}
                 {canDeclareOut && <button className="out-button" disabled={busy || !isMyTurn || roomData.game.phase !== "discard"} onClick={() => void updateRoom("declare_out")}><Crown size={16} /> Go out!</button>}
                 {!canDeclareOut && selection && roomData.game.phase === "discard" && roomData.hand.length > 3 && <span className="action-hint">Only a complete set of combinations can go out.</span>}
               </div>
-              <div className="meld-hint"><span className="hint-dot" /> Select a card, then tap another to place it before that card; drag or use the arrows too. To go out, discard one card if needed so your whole remaining hand is valid melds.</div>
+              <div className="meld-hint"><span className="hint-dot" /> {selection ? `Moving ${selection.rank}${SUIT_GLYPH[selection.suit]} — tap a highlighted gap to place it.` : "Select or drag a card to reveal its insertion points."} Use the arrows to nudge it. To go out, discard one card if needed so your whole remaining hand is valid melds.</div>
             </div>
           </div>
         </main>
