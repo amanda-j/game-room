@@ -118,6 +118,8 @@ create policy "Room members can read action history" on public.game_events
 
 grant select on public.rooms, public.room_players, public.round_state, public.player_hands,
   public.discards, public.scoreboard, public.game_events to authenticated;
+grant select on public.rooms, public.room_players, public.round_state, public.deck_cards,
+  public.player_hands, public.discards, public.scoreboard, public.game_events to service_role;
 
 create or replace function public.get_hand_counts(p_room_id uuid)
 returns table(player_id uuid, card_count bigint)
@@ -224,7 +226,8 @@ begin
   select p_room_id, row_number() over (order by gen_random_uuid())::smallint,
     jsonb_build_object('id', gen_random_uuid(), 'rank', r.rank, 'suit', s.suit)
   from unnest(array['A','2','3','4','5','6','7','8','9','10','J','Q','K']) as r(rank)
-  cross join unnest(array['clubs','diamonds','hearts','spades']) as s(suit);
+  cross join unnest(array['clubs','diamonds','hearts','spades']) as s(suit)
+  cross join generate_series(1, 2) as copies(copy_number);
 
   insert into public.player_hands (room_id, player_id, card_id, card)
   select p_room_id, rp.player_id, (dc.card->>'id')::uuid, dc.card
@@ -266,7 +269,7 @@ begin
     raise exception 'This room has already started.';
   end if;
   select player_id into v_first from public.room_players where room_id = p_room_id order by seat limit 1;
-  perform public._deal_round(p_room_id, 1);
+  perform public._deal_round(p_room_id, 1::smallint);
   update public.round_state set round = 1, status = 'playing', phase = 'draw',
     current_turn_player_id = v_first, out_player_id = null, second_out_player_id = null,
     final_turn_player_id = null, version = version + 1, scored = false, updated_at = now()
@@ -475,7 +478,7 @@ begin
   end if;
   select player_id into v_first from public.room_players where room_id = p_room_id order by seat limit 1;
   update public.scoreboard set total = 0, round_score = 0 where room_id = p_room_id;
-  perform public._deal_round(p_room_id, 1);
+  perform public._deal_round(p_room_id, 1::smallint);
   update public.round_state set round = 1, status = 'playing', phase = 'draw', current_turn_player_id = v_first,
     out_player_id = null, second_out_player_id = null, final_turn_player_id = null, scored = false,
     version = version + 1, updated_at = now() where room_id = p_room_id;

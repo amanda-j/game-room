@@ -268,7 +268,7 @@ function App() {
               return <div className="seat" key={seat}><span className={`seat-avatar ${player ? "occupied" : ""}`}>{player ? player.display_name.charAt(0).toUpperCase() : <Users size={19} />}</span><div><b>{player?.display_name ?? "Waiting for your player…"}</b><small>{player ? (player.connected ? "At the table" : "Reconnecting") : "Seat open"}</small></div>{player?.player_id === roomData.room.host_id && <Crown size={16} />}</div>;
             })}</div>
             {roomData.players.length < 2 && <div className="waiting-note"><span className="pulse-dot" /> Waiting for one more player</div>}
-            <button className="primary-button wide" disabled={busy || roomData.players.length !== 2 || !roomData.players.every((player) => player.connected) || roomData.room.status === "playing"} onClick={() => void updateRoom("start_game")}><Club size={16} /> Start Three Thirteen</button>
+            <button className="primary-button wide" disabled={busy || roomData.room.host_id !== playerId || roomData.players.length !== 2 || !roomData.players.every((player) => player.connected) || roomData.room.status === "playing"} onClick={() => void updateRoom("start_game")}><Club size={16} /> {roomData.room.host_id === playerId ? "Start Three Thirteen" : "Waiting for host to start"}</button>
             <button className="text-button" onClick={() => { navigator.clipboard?.writeText(roomData.room.code); }}>Copy room code</button>
           </section>
         </div>

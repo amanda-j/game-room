@@ -7,6 +7,7 @@ A private, two-player card-game lounge. The frontend is a static React/TypeScrip
 - A responsive lounge homepage and registry-driven game shelf.
 - Three Thirteen: 11 rounds, with hand sizes 3–13 and wild ranks 3–King.
 - Two-seat room creation/joining with six-character codes.
+- Randomized first player at the start of each round.
 - Server-validated draws, discards, go-outs, final turns, and scores.
 - Private hands enforced by Row Level Security; opponents can see only hand counts.
 - Realtime updates and persistent anonymous Supabase sessions for same-browser refresh/reconnect.
@@ -60,6 +61,14 @@ Without Supabase configuration, the homepage remains usable, while room actions 
    ```sh
    npx supabase db push
    ```
+
+   If you already ran the initial migration manually in the SQL Editor, first sync the migration history so `db push` does not try to create those tables again:
+
+   ```sh
+   npx supabase migration repair 202612160001 --status applied --remote=YOUR_PROJECT_REF
+   ```
+
+   Then run `npx supabase db push --remote=YOUR_PROJECT_REF` to apply any newer migrations.
 
 5. Deploy the server-authoritative Edge Function:
 

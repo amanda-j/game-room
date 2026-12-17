@@ -23,7 +23,14 @@ export async function gameRequest<T>(action: string, payload: Record<string, unk
   if (!supabase) throw new Error("Connect a Supabase project to play online.");
   await ensureAnonymousSession();
   const { data, error } = await supabase.functions.invoke("game-room", { body: { action, ...payload } });
-  if (error) throw new Error(data?.error ?? error.message);
+  if (error) {
+    let message = data?.error;
+    if (!message && "context" in error && error.context instanceof Response) {
+      const body = await error.context.clone().json().catch(() => null) as { error?: string } | null;
+      message = body?.error;
+    }
+    throw new Error(message ?? error.message);
+  }
   if (data?.error) throw new Error(data.error);
   return data as T;
 }
