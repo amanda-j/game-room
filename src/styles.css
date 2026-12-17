@@ -166,6 +166,8 @@ button:focus-visible, input:focus-visible { outline: 3px solid #d5bd85; outline-
 .hand-card-button.row-first { margin-left: 0; }
 .hand-card-button:hover:not(:disabled), .hand-card-button.selected { z-index: 2; transform: translateY(-9px); }
 .hand-card-button.selected { outline: 2px solid #edcd78; outline-offset: 2px; }
+.hand-card-button.newly-drawn { z-index: 3; outline: 3px solid #f0cf75; outline-offset: 3px; box-shadow: 0 0 0 7px #f0cf7535, 0 6px 14px #091c1780; }
+.new-card-badge { position: absolute; top: -15px; left: 50%; transform: translateX(-50%); padding: 3px 6px; border-radius: 9px; background: #f0cf75; color: #1b392d; font-size: 7px; font-weight: 800; letter-spacing: .08em; pointer-events: none; }
 .hand-cards.dragging .hand-card-button.dock-hovered { z-index: 8; transform: translateY(-17px) scale(1.14); box-shadow: 0 10px 24px #071a14b3; }
 .hand-cards.dragging .hand-card-button.dock-neighbor { z-index: 6; transform: translateY(-9px) scale(1.07); }
 .hand-card-button.red, .playing-card.red { color: #ad514b; }

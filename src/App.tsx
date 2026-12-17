@@ -48,12 +48,15 @@ function App() {
   const [roomData, setRoomData] = useState<RoomData | null>(null);
   const [playerId, setPlayerId] = useState("");
   const [selectedCard, setSelectedCard] = useState<string | null>(null);
+  const [newlyDrawnCardId, setNewlyDrawnCardId] = useState<string | null>(null);
   const [draggedCardId, setDraggedCardId] = useState<string | null>(null);
   const [dropTargetIndex, setDropTargetIndex] = useState<number | null>(null);
   const [dragHoveredCardIndex, setDragHoveredCardIndex] = useState<number | null>(null);
   const [handOrder, setHandOrder] = useState<string[]>([]);
   const [handCardsPerRow, setHandCardsPerRow] = useState(1);
   const handCardsRef = useRef<HTMLDivElement>(null);
+  const handSnapshotRef = useRef<{ roomId: string; cardIds: Set<string> } | null>(null);
+  const pendingAcquisitionRoomIdRef = useRef<string | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [showScoreboard, setShowScoreboard] = useState(false);
@@ -78,11 +81,21 @@ function App() {
       .find((result) => result.error);
     if (failed?.error) throw failed.error;
     if (!roomResult.data || !gameResult.data) throw new Error("That room is no longer available.");
+    const hand = (handResult.data ?? []).map((row) => row.card as Card);
+    const previousHand = handSnapshotRef.current;
+    if (pendingAcquisitionRoomIdRef.current === id && previousHand?.roomId === id) {
+      const acquiredCard = hand.find((card) => !previousHand.cardIds.has(card.id));
+      if (acquiredCard) {
+        setNewlyDrawnCardId(acquiredCard.id);
+        pendingAcquisitionRoomIdRef.current = null;
+      }
+    }
+    handSnapshotRef.current = { roomId: id, cardIds: new Set(hand.map((card) => card.id)) };
     setRoomData({
       room: roomResult.data as Room,
       players: (playerResult.data ?? []) as Player[],
       game: gameResult.data as PublicGame,
-      hand: (handResult.data ?? []).map((row) => row.card as Card),
+      hand,
       top_discard: discardResult.data?.[0]?.card as Card | undefined ?? null,
       scores: (scoresResult.data ?? []) as Score[],
       deck_count: gameResult.data.deck_remaining,
@@ -190,7 +203,12 @@ function App() {
   };
   const updateRoom = async (action: string, payload: Record<string, unknown> = {}) => {
     if (!roomData) return;
+    const isAcquisition = action === "draw_card" || action === "take_discard";
+    if (isAcquisition) pendingAcquisitionRoomIdRef.current = roomData.room.id;
     await doRequest(action, { room_id: roomData.room.id, expected_version: roomData.game.version, ...payload });
+    if (isAcquisition && pendingAcquisitionRoomIdRef.current === roomData.room.id) {
+      pendingAcquisitionRoomIdRef.current = null;
+    }
   };
   const opponent = roomData?.players.find((player) => player.player_id !== playerId);
   const isMyTurn = roomData?.game.current_turn_player_id === playerId;
@@ -374,7 +392,7 @@ function App() {
                     setDropTargetIndex(null);
                     setDragHoveredCardIndex(null);
                   }} aria-label={`Place selected card before ${card.rank} of ${card.suit}`} title={`Place before ${card.rank} ${SUIT_GLYPH[card.suit]}`} />}
-                  <button className={`hand-card-button ${cardIndex === 0 ? "row-first" : ""} ${selectedCard === card.id ? "selected" : ""} ${SUIT_RED(card.suit) ? "red" : ""} ${dragHoveredCardIndex === index ? "dock-hovered" : ""} ${dragHoveredCardIndex !== null && Math.abs(dragHoveredCardIndex - index) === 1 ? "dock-neighbor" : ""}`} draggable onClick={() => setSelectedCard(selectedCard === card.id ? null : card.id)} onDragStart={(event) => {
+                  <button className={`hand-card-button ${cardIndex === 0 ? "row-first" : ""} ${card.id === newlyDrawnCardId ? "newly-drawn" : ""} ${selectedCard === card.id ? "selected" : ""} ${SUIT_RED(card.suit) ? "red" : ""} ${dragHoveredCardIndex === index ? "dock-hovered" : ""} ${dragHoveredCardIndex !== null && Math.abs(dragHoveredCardIndex - index) === 1 ? "dock-neighbor" : ""}`} draggable onClick={() => setSelectedCard(selectedCard === card.id ? null : card.id)} onDragStart={(event) => {
                     event.dataTransfer.setData("text/plain", card.id);
                     event.dataTransfer.effectAllowed = "move";
                     setDraggedCardId(card.id);
@@ -396,7 +414,7 @@ function App() {
                     setSelectedCard(null);
                     setDropTargetIndex(null);
                     setDragHoveredCardIndex(null);
-                  }} onDragEnd={() => { setDraggedCardId(null); setDropTargetIndex(null); setDragHoveredCardIndex(null); }} aria-label={`${card.rank} of ${card.suit}; drag to an insertion marker or select`} aria-pressed={selectedCard === card.id}><span className="card-rank">{RANK_LABEL[card.rank] ?? card.rank}</span><span className="card-suit">{SUIT_GLYPH[card.suit]}</span>{card.rank === wild && <span className="wild-mark">WILD</span>}</button>
+                  }} onDragEnd={() => { setDraggedCardId(null); setDropTargetIndex(null); setDragHoveredCardIndex(null); }} aria-label={`${card.rank} of ${card.suit}${card.id === newlyDrawnCardId ? "; newly drawn" : ""}; drag to an insertion marker or select`} aria-pressed={selectedCard === card.id}>{card.id === newlyDrawnCardId && <span className="new-card-badge">NEW</span>}<span className="card-rank">{RANK_LABEL[card.rank] ?? card.rank}</span><span className="card-suit">{SUIT_GLYPH[card.suit]}</span>{card.rank === wild && <span className="wild-mark">WILD</span>}</button>
                 </Fragment>)}
                 {(selectedCard || draggedCardId) && rowIndex === handRows.length - 1 && <button className={`hand-drop-slot end ${dropTargetIndex === orderedHand.length ? "active" : ""}`} onClick={() => {
                   if (selectedCard) {
