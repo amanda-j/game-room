@@ -543,7 +543,7 @@ function App() {
                 {selection && canGoOut(roomData.hand.filter((card) => card.id !== selection.id), round) && <button className="out-button" disabled={busy || !isMyTurn || roomData.game.phase !== "discard"} onClick={() => { void updateRoom("discard_card", { card_id: selection.id, go_out: true }); setSelectedCard(null); }}><Crown size={16} /> Discard &amp; go out</button>}
                 {selection && !canGoOut(roomData.hand.filter((card) => card.id !== selection.id), round) && roomData.game.phase === "discard" && <span className="action-hint">Discarding this card leaves unmatched cards.</span>}
               </div>
-              <div className="meld-hint"><span className="hint-dot" /> {draggedCardId ? "The card under your pointer magnifies; the gold slot shows exactly where it will land." : selection ? `Selected ${selection.rank}${SUIT_GLYPH[selection.suit]} — drag it to organize your hand.` : "Drag a card; nearby cards magnify and a gold slot marks the drop position."} To go out, discard one card if needed so your whole remaining hand is valid melds.</div>
+              <div className="meld-hint"><span className="hint-dot" /><span className="meld-hint-copy">{draggedCardId ? "Drop on the gold marker." : selection ? `Selected ${selection.rank}${SUIT_GLYPH[selection.suit]} — drag to organize.` : "Drag to organize cards. Discard one card to go out if needed."}</span></div>
             </div>
           </div>
         </main>
