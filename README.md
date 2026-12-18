@@ -102,7 +102,7 @@ The workflow builds the static site and deploys it automatically. Its base URL i
 - A meld is a set of at least three cards of one rank, or a straight of at least three consecutive cards in one suit. Wilds can fill missing ranks; Aces are low.
 - After dealing, the top card of the remaining deck is flipped face-up to start the discard pile. The first player can choose it or draw from the deck. Thereafter, choose either the draw deck or top discard. After drawing, discard one card; if the cards left in hand form valid melds, use “Discard & go out.” A player must discard to go out. The server independently validates a go-out claim.
 - After a player goes out, the opponent takes exactly one final turn. A player who also goes out scores zero.
-- For each non-winner, the server finds the lowest deadwood score by grouping any valid melds in their remaining hand; only unmatched cards count. Aces score 1, number cards their face value, J/Q/K score 11/12/13, and that round's wild rank scores 0. Totals accumulate, and the lowest total wins.
+- For each non-winner, the server finds the lowest deadwood score by grouping any valid melds in their remaining hand; only unmatched cards count. Aces score 1, number cards their face value, and J/Q/K score 11/12/13. Wild cards used in a valid meld are excluded from scoring; unmatched wilds score their face value. Totals accumulate, and the lowest total wins.
 - If the deck is exhausted, the discard pile is shuffled back into it except for its visible top card. If there are no cards available to draw, the action is rejected with a clear error.
 - Cards are not laid down during play: hands remain private, and combinations are evaluated for going out or round scoring only.
 

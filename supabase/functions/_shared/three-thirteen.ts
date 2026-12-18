@@ -19,7 +19,7 @@ export function wildRankForRound(round: number): Rank {
 }
 
 export function cardValue(card: Card, round: number): number {
-  if (card.rank === wildRankForRound(round)) return 0;
+  wildRankForRound(round);
   if (card.rank === "A") return 1;
   if (card.rank === "J") return 11;
   if (card.rank === "Q") return 12;

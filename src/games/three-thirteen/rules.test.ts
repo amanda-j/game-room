@@ -44,14 +44,20 @@ describe("Three Thirteen rules", () => {
     )).toBe(true);
   });
 
-  it("scores only unmatched cards and treats current wild cards as zero", () => {
+  it("scores unmatched wilds at face value but excludes wilds used in melds", () => {
     const hand = [
       card("1", "4"), card("2", "4"), card("3", "4"), card("7", "4", "spades"),
       card("4", "8"), card("5", "8"), card("6", "9"),
     ];
     expect(minimumDeadwood(hand, 5)).toBe(25);
     expect(minimumDeadwood([card("1", "A"), card("2", "A"), card("3", "A"), card("4", "4")], 1)).toBe(4);
-    expect(minimumDeadwood([card("1", "5"), card("2", "A")], 3)).toBe(1);
+    expect(minimumDeadwood([card("1", "5"), card("2", "A")], 3)).toBe(6);
+    expect(minimumDeadwood([
+      card("1", "3", "hearts"), card("2", "4", "spades"), card("3", "5", "clubs"),
+    ], 1)).toBe(12);
+    expect(minimumDeadwood([
+      card("1", "3", "hearts"), card("2", "4", "hearts"), card("3", "5", "hearts"),
+    ], 1)).toBe(0);
   });
 
   it("does not allow undersized melds", () => {
