@@ -6,6 +6,7 @@ import {
 import { gameRegistry } from "./games/registry";
 import { canGoOut, wildRankForRound, type Card } from "./games/three-thirteen/rules";
 import { distributeIntoRows, moveCardId } from "./games/three-thirteen/hand-order";
+import { errorMessage } from "./lib/error-message";
 import { ensureAnonymousSession, gameRequest, isSupabaseConfigured, supabase } from "./lib/supabase";
 import "./styles.css";
 
@@ -105,7 +106,7 @@ function App() {
     if (roomRefreshTimerRef.current !== null) window.clearTimeout(roomRefreshTimerRef.current);
     roomRefreshTimerRef.current = window.setTimeout(() => {
       roomRefreshTimerRef.current = null;
-      void refreshRoom(id).catch((reason) => setError(reason instanceof Error ? reason.message : String(reason)));
+      void refreshRoom(id).catch((reason) => setError(errorMessage(reason)));
     }, 150);
   }, [refreshRoom]);
 
@@ -188,7 +189,7 @@ function App() {
     };
   }, [roomData?.room.id, screen]);
 
-  const showError = (reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason));
+  const showError = (reason: unknown) => setError(errorMessage(reason));
   const doRequest = async (action: string, payload: Record<string, unknown>): Promise<boolean> => {
     setError("");
     setBusy(true);
