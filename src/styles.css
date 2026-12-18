@@ -178,7 +178,7 @@ button:focus-visible, input:focus-visible { outline: 3px solid #d5bd85; outline-
 .hand-card-button.red, .playing-card.red { color: #ad514b; }
 .card-rank { font: 600 18px var(--serif); }
 .card-suit { align-self: flex-end; font: 24px/1 Georgia, serif; }
-.wild-mark { position: absolute; left: 7px; bottom: 9px; color: #a48b56; font-size: 6px; font-weight: 700; letter-spacing: .05em; }
+.wild-mark { position: absolute; left: 7px; bottom: 9px; color: #6d542d; font-size: 6px; font-weight: 900; letter-spacing: .05em; }
 .empty-hand { padding: 30px; color: #d2dacd; font-size: 11px; }
 .hand-actions { display: flex; min-height: 42px; flex-wrap: wrap; justify-content: center; align-items: center; gap: 7px; margin-top: 3px; }
 .hand-reorder { display: flex; align-items: center; gap: 4px; padding: 3px 6px; border: 1px solid #d6dfd033; border-radius: 7px; background: #0c3028a8; }
