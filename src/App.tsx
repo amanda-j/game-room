@@ -65,6 +65,7 @@ function App() {
   const [handOrder, setHandOrder] = useState<string[]>([]);
   const [handCardsPerRow, setHandCardsPerRow] = useState(1);
   const handCardsRef = useRef<HTMLDivElement>(null);
+  const handAreaRef = useRef<HTMLDivElement>(null);
   const handPointerDragRef = useRef<HandPointerDrag | null>(null);
   const suppressHandClickRef = useRef<string | null>(null);
   const roomRefreshTimerRef = useRef<number | null>(null);
@@ -147,6 +148,20 @@ function App() {
     const observer = new ResizeObserver(updateRows);
     observer.observe(node);
     updateRows();
+    return () => observer.disconnect();
+  }, [roomData?.hand.length, selectedCard, draggedCardId, screen]);
+
+  useLayoutEffect(() => {
+    const node = handAreaRef.current;
+    const felt = node?.parentElement;
+    if (!node || !felt) return;
+    const updateHeight = () => {
+      felt.style.setProperty("--hand-area-height", `${Math.ceil(node.getBoundingClientRect().height)}px`);
+    };
+    updateHeight();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(updateHeight);
+    observer.observe(node);
     return () => observer.disconnect();
   }, [roomData?.hand.length, selectedCard, draggedCardId, screen]);
 
@@ -483,7 +498,7 @@ function App() {
                     : <><span className="turn-dot muted" />{opponent?.display_name ?? "Your player"} is playing</>}
               </div>
             </div>
-            <div className="hand-area">
+            <div ref={handAreaRef} className="hand-area">
               <div className="hand-topline"><span>YOUR HAND <b>{roomData.hand.length}</b></span><button className="rules-link" onClick={() => setShowRules(true)}>How to play <CircleHelp size={14} /></button></div>
               <div ref={handCardsRef} className={`hand-cards ${selectedCard || draggedCardId ? "organizing" : ""} ${draggedCardId ? "dragging" : ""}`}
                 onPointerMove={updateHandPointerDrag}

@@ -119,9 +119,9 @@ button:focus-visible, input:focus-visible { outline: 3px solid #d5bd85; outline-
 .table-felt.hand-row-count-2 { min-height: 780px; }
 .table-felt.hand-row-count-3 { min-height: 880px; }
 .table-felt.hand-row-count-4 { min-height: 980px; }
-.table-felt.multi-hand-rows .felt-center { top: 38%; }
-.table-felt.hand-row-count-3 .felt-center { top: 25%; transform: translate(-50%, -50%) scale(.66); }
-.table-felt.hand-row-count-4 .felt-center { top: 20%; transform: translate(-50%, -50%) scale(.52); }
+.table-felt.multi-hand-rows .felt-center { transform: translateX(-50%) scale(.82); }
+.table-felt.hand-row-count-3 .felt-center { transform: translateX(-50%) scale(.72); }
+.table-felt.hand-row-count-4 .felt-center { transform: translateX(-50%) scale(.62); }
 .table-felt::before { content: ""; position: absolute; inset: 18px; border: 1px solid #c0aa7447; border-radius: 160px; pointer-events: none; }
 .opponent-row { position: absolute; top: 41px; left: 50%; transform: translateX(-50%); }
 .opponent { display: flex; align-items: center; gap: 10px; min-width: 195px; padding: 9px 12px; border: 1px solid #f0e2ba2b; border-radius: 32px; background: #0c3028a8; }
@@ -130,7 +130,7 @@ button:focus-visible, input:focus-visible { outline: 3px solid #d5bd85; outline-
 .opponent b { font-size: 11px; font-weight: 600; }
 .opponent small { color: #b2c1b2; font-size: 9px; }
 .card-count { margin-left: auto; padding: 6px 9px; border-radius: 20px; background: #f6f2e8; color: #476254; font-size: 9px; letter-spacing: .1em; }
-.felt-center { position: absolute; top: 48%; left: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; }
+.felt-center { position: absolute; top: 115px; bottom: calc(var(--hand-area-height, 220px) + 56px); left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .wild-badge { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; border: 1px solid #dfc58e50; border-radius: 25px; color: #e6d3a6; background: #102f28a8; }
 .wild-badge span { font-size: 8px; letter-spacing: .11em; }
 .wild-badge b { display: grid; width: 22px; height: 22px; place-items: center; border-radius: 50%; background: #d4ba7e; color: #213d30; font: 600 12px var(--serif); }
@@ -302,7 +302,6 @@ button:focus-visible, input:focus-visible { outline: 3px solid #d5bd85; outline-
   .table-felt::before { inset: 12px; border-radius: 90px; }
   .opponent-row { top: 31px; }
   .opponent { min-width: 182px; padding: 7px 10px; }
-  .felt-center { top: 43%; }
   .piles { gap: 30px; margin: 18px 0 15px; }
   .deck-back, .discard-slot { width: 63px; height: 90px; }
   .pile-count { font-size: 8px; }
@@ -334,10 +333,10 @@ button:focus-visible, input:focus-visible { outline: 3px solid #d5bd85; outline-
   .table-felt::before { inset: 12px; border-radius: 100px; }
   .opponent-row { top: 20px; }
   .opponent { padding: 6px 9px; }
-  .table-felt .felt-center { top: 38%; transform: translate(-50%, -50%) scale(.76); }
-  .table-felt.multi-hand-rows .felt-center { top: 31%; }
-  .table-felt.hand-row-count-3 .felt-center { top: 25%; transform: translate(-50%, -50%) scale(.62); }
-  .table-felt.hand-row-count-4 .felt-center { top: 20%; transform: translate(-50%, -50%) scale(.52); }
+  .table-felt .felt-center { transform: translateX(-50%) scale(.76); }
+  .table-felt.multi-hand-rows .felt-center { transform: translateX(-50%) scale(.62); }
+  .table-felt.hand-row-count-3 .felt-center { transform: translateX(-50%) scale(.52); }
+  .table-felt.hand-row-count-4 .felt-center { transform: translateX(-50%) scale(.44); }
   .piles { gap: 30px; margin: 12px 0 10px; }
   .deck-back, .discard-slot { width: 58px; height: 82px; }
   .hand-area { bottom: 11px; }
@@ -359,6 +358,10 @@ button:focus-visible, input:focus-visible { outline: 3px solid #d5bd85; outline-
 @media (max-height: 580px) {
   .table-screen { height: auto; min-height: calc(100dvh - 72px); }
   .table-screen .table-felt { min-height: 520px; flex: 0 0 auto; }
+  .table-felt .felt-center { transform: translateX(-50%) scale(.68); }
+  .table-felt.multi-hand-rows .felt-center { transform: translateX(-50%) scale(.54); }
+  .table-felt.hand-row-count-3 .felt-center { transform: translateX(-50%) scale(.42); }
+  .table-felt.hand-row-count-4 .felt-center { transform: translateX(-50%) scale(.34); }
 }
 @media (max-width: 650px) and (max-height: 580px) {
   .table-screen { min-height: calc(100dvh - 62px); }
