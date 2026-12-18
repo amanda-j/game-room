@@ -80,6 +80,8 @@ Without Supabase configuration, the homepage remains usable, while room actions 
 
    Supabase supplies `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to Edge Functions. Do not copy the service-role key into the website, GitHub variables, or `.env.local`.
 
+   To apply later database updates, including the consolidated private room snapshot RPC, run `npx supabase db push --remote=YOUR_PROJECT_REF`.
+
 6. In the Supabase project API settings, copy the **Project URL** and **publishable/anon key** into `.env.local` as `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
 7. Test with two different browsers/devices: one player creates a room, the other enters its six-character code, then the host starts once both seats are present.
 

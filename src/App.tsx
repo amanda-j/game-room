@@ -66,6 +66,7 @@ function App() {
   const handCardsRef = useRef<HTMLDivElement>(null);
   const handPointerDragRef = useRef<HandPointerDrag | null>(null);
   const suppressHandClickRef = useRef<string | null>(null);
+  const roomRefreshTimerRef = useRef<number | null>(null);
   const handSnapshotRef = useRef<{ roomId: string; cardIds: Set<string> } | null>(null);
   const pendingAcquisitionRoomIdRef = useRef<string | null>(null);
   const [error, setError] = useState("");
@@ -75,24 +76,17 @@ function App() {
 
   const refreshRoom = useCallback(async (id: string) => {
     if (!supabase) return;
+    if (roomRefreshTimerRef.current !== null) {
+      window.clearTimeout(roomRefreshTimerRef.current);
+      roomRefreshTimerRef.current = null;
+    }
     const userId = await ensureAnonymousSession();
     setPlayerId(userId);
-    const [
-      roomResult, playerResult, gameResult, handResult, discardResult, scoresResult, deckResult,
-    ] = await Promise.all([
-      supabase.from("rooms").select("id,code,status,host_id").eq("id", id).single(),
-      supabase.from("room_players").select("player_id,display_name,seat,connected").eq("room_id", id).order("seat"),
-      supabase.from("round_state").select("room_id,round,status,phase,current_turn_player_id,version,out_player_id,final_turn_player_id,deck_remaining").eq("room_id", id).single(),
-      supabase.from("player_hands").select("card").eq("room_id", id).eq("player_id", userId),
-      supabase.from("discards").select("card").eq("room_id", id).order("position", { ascending: false }).limit(1),
-      supabase.from("scoreboard").select("player_id,display_name,total,round_score").eq("room_id", id).order("seat"),
-      supabase.rpc("get_hand_counts", { p_room_id: id }),
-    ]);
-    const failed = [roomResult, playerResult, gameResult, handResult, discardResult, scoresResult, deckResult]
-      .find((result) => result.error);
-    if (failed?.error) throw failed.error;
-    if (!roomResult.data || !gameResult.data) throw new Error("That room is no longer available.");
-    const hand = (handResult.data ?? []).map((row) => row.card as Card);
+    const { data, error: snapshotError } = await supabase.rpc("get_room_snapshot", { p_room_id: id });
+    if (snapshotError) throw snapshotError;
+    if (!data) throw new Error("That room is no longer available.");
+    const snapshot = data as RoomData;
+    const hand = snapshot.hand;
     const previousHand = handSnapshotRef.current;
     if (pendingAcquisitionRoomIdRef.current === id && previousHand?.roomId === id) {
       const acquiredCard = hand.find((card) => !previousHand.cardIds.has(card.id));
@@ -102,19 +96,18 @@ function App() {
       }
     }
     handSnapshotRef.current = { roomId: id, cardIds: new Set(hand.map((card) => card.id)) };
-    setRoomData({
-      room: roomResult.data as Room,
-      players: (playerResult.data ?? []) as Player[],
-      game: gameResult.data as PublicGame,
-      hand,
-      top_discard: discardResult.data?.[0]?.card as Card | undefined ?? null,
-      scores: (scoresResult.data ?? []) as Score[],
-      deck_count: gameResult.data.deck_remaining,
-      hand_counts: deckResult.data ?? [],
-    });
-    const status = gameResult.data.status;
+    setRoomData(snapshot);
+    const status = snapshot.game.status;
     setScreen(status === "finished" ? "finished" : status === "summary" ? "summary" : status === "playing" ? "game" : "lobby");
   }, []);
+
+  const scheduleRoomRefresh = useCallback((id: string) => {
+    if (roomRefreshTimerRef.current !== null) window.clearTimeout(roomRefreshTimerRef.current);
+    roomRefreshTimerRef.current = window.setTimeout(() => {
+      roomRefreshTimerRef.current = null;
+      void refreshRoom(id).catch((reason) => setError(reason instanceof Error ? reason.message : String(reason)));
+    }, 150);
+  }, [refreshRoom]);
 
   useEffect(() => {
     const savedRoom = window.localStorage.getItem("game-room-room");
@@ -160,22 +153,40 @@ function App() {
     const client = supabase;
     if (!roomData || !client) return;
     const channel = client.channel(`room-${roomData.room.id}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "round_state", filter: `room_id=eq.${roomData.room.id}` }, () => void refreshRoom(roomData.room.id).catch(showError))
-      .on("postgres_changes", { event: "*", schema: "public", table: "room_players", filter: `room_id=eq.${roomData.room.id}` }, () => void refreshRoom(roomData.room.id).catch(showError))
-      .on("postgres_changes", { event: "*", schema: "public", table: "player_hands", filter: `room_id=eq.${roomData.room.id}` }, () => void refreshRoom(roomData.room.id).catch(showError))
-      .on("postgres_changes", { event: "*", schema: "public", table: "discards", filter: `room_id=eq.${roomData.room.id}` }, () => void refreshRoom(roomData.room.id).catch(showError))
-      .on("postgres_changes", { event: "*", schema: "public", table: "scoreboard", filter: `room_id=eq.${roomData.room.id}` }, () => void refreshRoom(roomData.room.id).catch(showError))
+      .on("postgres_changes", { event: "*", schema: "public", table: "round_state", filter: `room_id=eq.${roomData.room.id}` }, () => scheduleRoomRefresh(roomData.room.id))
+      .on("postgres_changes", { event: "*", schema: "public", table: "room_players", filter: `room_id=eq.${roomData.room.id}` }, () => scheduleRoomRefresh(roomData.room.id))
+      .on("postgres_changes", { event: "*", schema: "public", table: "player_hands", filter: `room_id=eq.${roomData.room.id}` }, () => scheduleRoomRefresh(roomData.room.id))
+      .on("postgres_changes", { event: "*", schema: "public", table: "discards", filter: `room_id=eq.${roomData.room.id}` }, () => scheduleRoomRefresh(roomData.room.id))
+      .on("postgres_changes", { event: "*", schema: "public", table: "scoreboard", filter: `room_id=eq.${roomData.room.id}` }, () => scheduleRoomRefresh(roomData.room.id))
       .subscribe();
-    return () => { void client.removeChannel(channel); };
-  }, [roomData?.room.id, refreshRoom]);
+    return () => {
+      if (roomRefreshTimerRef.current !== null) {
+        window.clearTimeout(roomRefreshTimerRef.current);
+        roomRefreshTimerRef.current = null;
+      }
+      void client.removeChannel(channel);
+    };
+  }, [roomData?.room.id, scheduleRoomRefresh]);
 
   useEffect(() => {
-    if (!roomData || !supabase) return;
+    if (!roomData || !supabase || screen === "home") return;
+    const sendHeartbeat = () => {
+      if (document.visibilityState === "visible") {
+        void gameRequest("heartbeat", { room_id: roomData.room.id }).catch(showError);
+      }
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") sendHeartbeat();
+    };
     const timer = window.setInterval(() => {
-      void gameRequest("heartbeat", { room_id: roomData.room.id }).catch(showError);
-    }, 25_000);
-    return () => window.clearInterval(timer);
-  }, [roomData?.room.id]);
+      sendHeartbeat();
+    }, 45_000);
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, [roomData?.room.id, screen]);
 
   const showError = (reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason));
   const doRequest = async (action: string, payload: Record<string, unknown>): Promise<boolean> => {
